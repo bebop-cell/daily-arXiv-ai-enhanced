@@ -31,6 +31,7 @@ jobs:
       - name: Checkout code (main)
         uses: actions/checkout@v4
         with:
+          ref: main
           path: code
 
       - name: Checkout data branch
@@ -61,6 +62,34 @@ jobs:
             --heat-dir ../data_branch/heat \
             --window-days "${WINDOW_DAYS}" \
             --language "${LANGUAGE}"
+
+      - name: Sync heat data to main (for GitHub Pages)
+        if: steps.checkout_data.outcome == 'success'
+        working-directory: code
+        run: |
+          git config user.email "${{ vars.EMAIL || 'github-actions[bot]@users.noreply.github.com' }}"
+          git config user.name "${{ vars.NAME || 'github-actions[bot]' }}"
+          mkdir -p heat
+          cp -r ../data_branch/heat/* heat/ 2>/dev/null || true
+          git add heat/
+          if git diff --staged --quiet; then
+            echo "No heat data changes to sync to main."
+            exit 0
+          fi
+          git commit -m "heat: sync 14d paper heat to main"
+          git config pull.rebase true
+          for i in 1 2 3; do
+            echo "Main push attempt $i..."
+            if git push origin main; then
+              echo "Heat data synced to main."
+              break
+            fi
+            git pull --rebase origin main || true
+            if [ "$i" -eq 3 ]; then
+              echo "Failed to sync heat data to main after 3 attempts."
+              exit 1
+            fi
+          done
 
       - name: Commit and push heat data to data branch
         if: steps.checkout_data.outcome == 'success'
